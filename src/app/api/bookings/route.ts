@@ -9,6 +9,15 @@ interface SlotCheckRow extends RowDataPacket {
   slot_status: string;
 }
 
+interface SlotInput {
+  id?: number;
+  court_id?: number;
+  schedule_date?: string;
+  start_time: string;
+  end_time: string;
+  price?: number;
+}
+
 export async function GET() {
   try {
     const [rows] = await db.query<RowDataPacket[]>(`
@@ -42,31 +51,88 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { user_id, schedule_ids, notes } = body as {
+    const {
+      user_id,
+      schedule_ids,
+      slots: slotInputs,
+      court_id,
+      schedule_date,
+      notes,
+    } = body as {
       user_id?: number;
       schedule_ids?: number[];
+      slots?: SlotInput[];
+      court_id?: number;
+      schedule_date?: string;
       notes?: string;
     };
 
-    if (!user_id || !Array.isArray(schedule_ids) || schedule_ids.length === 0) {
+    const ids: number[] = Array.isArray(schedule_ids) ? [...schedule_ids] : [];
+    const hasSlotInputs = Array.isArray(slotInputs) && slotInputs.length > 0;
+
+    if (!user_id || (ids.length === 0 && !hasSlotInputs)) {
       return NextResponse.json(
-        { success: false, message: "user_id dan schedule_ids wajib diisi" },
+        { success: false, message: "user_id dan jadwal (schedule_ids / slots) wajib diisi" },
         { status: 400 }
       );
     }
 
     await connection.beginTransaction();
 
-    const placeholders = schedule_ids.map(() => "?").join(",");
+    // Kalau belum ada id jadwal di DB, buat dulu baris court_schedules dari slots
+    if (ids.length === 0 && hasSlotInputs) {
+      for (const s of slotInputs!) {
+        const cId = s.court_id ?? court_id;
+        const date = s.schedule_date ?? schedule_date;
+
+        if (!cId || !date || !s.start_time || !s.end_time) {
+          await connection.rollback();
+          return NextResponse.json(
+            { success: false, message: "Data slot tidak lengkap (court/tanggal/jam)" },
+            { status: 400 }
+          );
+        }
+
+        // Harga ambil dari tabel courts, bukan dari client
+        const [courtRows] = await connection.query<RowDataPacket[]>(
+          `SELECT hourly_rate FROM courts WHERE id = ?`,
+          [cId]
+        );
+        if (courtRows.length === 0) {
+          await connection.rollback();
+          return NextResponse.json(
+            { success: false, message: `Lapangan ID ${cId} tidak ditemukan di database` },
+            { status: 404 }
+          );
+        }
+        const price = Number(courtRows[0].hourly_rate);
+
+        await connection.query(
+          `INSERT IGNORE INTO court_schedules
+             (court_id, schedule_date, start_time, end_time, price, slot_status)
+           VALUES (?, ?, ?, ?, ?, 'open')`,
+          [cId, date, s.start_time, s.end_time, price]
+        );
+
+        const [found] = await connection.query<RowDataPacket[]>(
+          `SELECT id FROM court_schedules
+           WHERE court_id = ? AND schedule_date = ? AND start_time = ? AND end_time = ?`,
+          [cId, date, s.start_time, s.end_time]
+        );
+        ids.push(found[0].id);
+      }
+    }
+
+    const placeholders = ids.map(() => "?").join(",");
     const [slots] = await connection.query<SlotCheckRow[]>(
       `SELECT id, court_id, price, slot_status 
        FROM court_schedules 
        WHERE id IN (${placeholders}) 
        FOR UPDATE`,
-      schedule_ids
+      ids
     );
 
-    if (slots.length !== schedule_ids.length) {
+    if (slots.length !== ids.length) {
       await connection.rollback();
       return NextResponse.json(
         { success: false, message: "Sebagian slot jadwal tidak ditemukan" },
