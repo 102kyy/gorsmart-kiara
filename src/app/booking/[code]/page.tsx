@@ -33,7 +33,7 @@ async function BookingDetail({ params }: { params: Promise<{ code: string }> }) 
 
   if (rows.length === 0) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0F4A35] p-6 text-white">
+      <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-[#0F4A35] p-6 text-white">
         <div className="text-center">
           <p className={`${head.className} text-4xl font-extrabold`}>Booking tidak ditemukan</p>
           <p className="mt-2 text-white/70">Cek lagi kodenya, atau buat booking baru.</p>
@@ -57,7 +57,7 @@ async function BookingDetail({ params }: { params: Promise<{ code: string }> }) 
   );
 
   return (
-    <div className={`${body.className} min-h-screen bg-[#0F4A35] px-4 py-10 text-[#12261D]`}>
+    <div className={`${body.className} min-h-[calc(100vh-4rem)] bg-[#0F4A35] px-4 py-10 text-[#12261D]`}>
       <div className="mx-auto max-w-md">
         <p className={`${head.className} text-center text-4xl leading-tight font-extrabold text-white`}>
           Lapangan sudah kamu amankan.
@@ -107,7 +107,7 @@ async function BookingDetail({ params }: { params: Promise<{ code: string }> }) 
 export default function BookingDetailPage({ params }: { params: Promise<{ code: string }> }) {
   return (
     <Suspense
-      fallback={<div className="flex min-h-screen items-center justify-center bg-[#0F4A35] text-white/80">Memuat booking...</div>}
+      fallback={<div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-[#0F4A35] text-white/80">Memuat booking...</div>}
     >
       <BookingDetail params={params} />
     </Suspense>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ResultSetHeader, RowDataPacket } from "mysql2";
 import { db } from "@/lib/db";
+import { getSession } from "@/lib/auth";
 
 interface SlotCheckRow extends RowDataPacket {
   id: number;
@@ -47,30 +48,60 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const session = await getSession();
+  if (!session) {
+    return NextResponse.json(
+      { success: false, message: "Silakan login dulu" },
+      { status: 401 }
+    );
+  }
+  const user_id = session.id;
+
   const connection = await db.getConnection();
 
   try {
     const body = await request.json();
     const {
-      user_id,
       schedule_ids,
       slots: slotInputs,
       court_id,
       schedule_date,
+      customer_name,
+      customer_phone,
       notes,
     } = body as {
-      user_id?: number;
       schedule_ids?: number[];
       slots?: SlotInput[];
       court_id?: number;
       schedule_date?: string;
+      customer_name?: string;
+      customer_phone?: string;
       notes?: string;
     };
+
+    // Biodata pemesan wajib diisi (divalidasi di server, bukan cuma di form)
+    const cName = String(customer_name ?? "").trim();
+    const cPhone = String(customer_phone ?? "").replace(/[\s-]/g, "");
+    if (cName.length < 3) {
+      return NextResponse.json(
+        { success: false, message: "Nama pemesan wajib diisi (minimal 3 huruf)" },
+        { status: 400 }
+      );
+    }
+    if (!/^(\+62|62|0)8\d{7,12}$/.test(cPhone)) {
+      return NextResponse.json(
+        { success: false, message: "Nomor HP tidak valid, contoh: 081234567890" },
+        { status: 400 }
+      );
+    }
+    const finalNotes = [`Pemesan: ${cName} (${cPhone})`, String(notes ?? "").trim()]
+      .filter(Boolean)
+      .join(" — ");
 
     const ids: number[] = Array.isArray(schedule_ids) ? [...schedule_ids] : [];
     const hasSlotInputs = Array.isArray(slotInputs) && slotInputs.length > 0;
 
-    if (!user_id || (ids.length === 0 && !hasSlotInputs)) {
+    if (ids.length === 0 && !hasSlotInputs) {
       return NextResponse.json(
         { success: false, message: "user_id dan jadwal (schedule_ids / slots) wajib diisi" },
         { status: 400 }
@@ -161,7 +192,7 @@ export async function POST(request: NextRequest) {
       `INSERT INTO bookings 
         (booking_code, user_id, booking_type, subtotal_amount, discount_amount, total_amount, booking_status, notes)
        VALUES (?, ?, 'regular', ?, ?, ?, 'pending', ?)`,
-      [bookingCode, user_id, subtotal, discount, total, notes || null]
+      [bookingCode, user_id, subtotal, discount, total, finalNotes]
     );
 
     const bookingId = bookingRes.insertId;

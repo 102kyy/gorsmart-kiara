@@ -18,21 +18,12 @@ export async function GET() {
     const [rows] = await db.query<CourtRow[]>(
       `SELECT id, court_code, name, floor_type, hourly_rate, peak_hourly_rate, status, description
        FROM courts
+       WHERE status = 'available'
        ORDER BY id ASC`
     );
-
-    return NextResponse.json({
-      success: true,
-      data: rows,
-    });
+    return NextResponse.json({ success: true, data: rows });
   } catch (error) {
     console.error("GET /api/courts error:", error);
-    return NextResponse.json(
-      {
-        success: false,
-        message: "Gagal mengambil data lapangan",
-      },
-      { status: 500 }
-    );
+    return NextResponse.json({ success: false, message: "Gagal mengambil data lapangan" }, { status: 500 });
   }
 }
